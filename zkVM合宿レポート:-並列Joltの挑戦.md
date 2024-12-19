@@ -1,13 +1,13 @@
-## zkVM合宿の概要
+## はじめに
 
-我々は10月のProgcrypto CampをキッカケにzkVMの研究を始め、各手法の理論を理解したり、どうすればより最適化できるかを議論してきました。その研究の一環で、2024/12/1~12/5に、富士山の麓にある鳴沢村でzkVM合宿を開催しました。
+我々（[gohan](https://x.com/grandchildrice), [nuno](https://x.com/nunocloth), [adust](https://x.com/adust09), [ClankPan](https://x.com/ClankPan)）は10月の[Progcrypto Camp](https://lu.ma/1rg8psb1)をキッカケにzkVMについて研究をスタートし、各手法の理論を理解したり、どうすればより最適化できるかを議論してきました。その研究の一環で、2024/12/1~12/5に、富士山の麓にある鳴沢村でzkVM合宿を開催し、「実際に既存のzkVMをちょっと良くしてみよう」ということに取り組みました。
 
-初日には「[zkVM Builders Session](https://lu.ma/0ara6koc)」をオンラインで開催し、参加者74人のもとでzkVMの啓蒙に努めました。[当日の内容はYouTubeに公開しているので、参加できなかった方はそちらをご覧ください](https://www.youtube.com/playlist?list=PLothk45x3HC_8O0EZsXxbVSh-AX0sb-Ri)。
+まず初日には「[zkVM Builders Session](https://lu.ma/0ara6koc)」をオンラインで開催し、参加者74人のもとでzkVMの啓蒙に努めました。[当日の内容はYouTubeに公開しているので、参加できなかった方はそちらをご覧ください](https://www.youtube.com/playlist?list=PLothk45x3HC_8O0EZsXxbVSh-AX0sb-Ri)。
 
 <img width="600" alt="スクリーンショット 2024-12-06 午後1 19 08" src="https://github.com/user-attachments/assets/3e9d6dc4-cf28-4860-a19a-e1c8951d7bae">
 
 
-その後は、zkVMへ貢献をしつつ我々のzkVMへの理解を深めるために、一つのzkVMにフォーカスし、シンプルな改善に取り組みました。ここではJoltにフォーカスし、バッチ証明生成のための並列化に取り組みました。この5日間で、zkVM設計のヒントが得られるとともに、次の研究テーマもいくつか見つかりました。
+その後、zkVMへの理解を深めるために、Joltにフォーカスし、バッチ証明生成の実装に取り組みました。ここでは取り組みの内容を紹介します。
 
 <img width="600" alt="スクリーンショット 2024-12-06 午後1 19 21" src="https://github.com/user-attachments/assets/73239a9b-3d7f-42a5-b05e-036c2e36fb31">
 
@@ -17,10 +17,10 @@
 
 ## 並列Jolt: 背景
 
-Ethereumにおいては「実行手数料がスマートコントラクトプログラムの複雑さに比例する」というスケーラビリティ上の課題を解決する技術としてzkVMは注目されている。現在はSP1、RISC0、Nexus、Jolt、Cenoの5つは特によく比較されている。
+Ethereumでは「トランザクション手数料がスマートコントラクトプログラムの複雑さに比例する」というスケーラビリティ問題を解決する技術としてzkVMは注目されている。既存の代表的な手法としては[SP1](https://github.com/succinctlabs/sp1)、[RISC0](https://github.com/risc0/risc0)、[Nexus](https://github.com/nexus-xyz/nexus-zkvm)、[Jolt](https://github.com/a16z/jolt)、[Ceno](https://github.com/scroll-tech/ceno/tree/master/ceno_zkvm)の5つが挙げられる。
 
-zkVMの大きな課題として「プログラムサイズに証明生成コストが比例する」というものがあったが、このうち、Joltを除く4つはバッチ証明生成技術によって既に解決している。
-このバッチ証明生成とは、実行トレースをk個に分割し、k個の証明をバッチ生成し、最後に証明を集約するという技術だ。
+zkVMの大きな課題として「プログラムサイズに証明生成コストが比例する」というものがあったが、このうち、Joltを除く4つはバッチ証明生成技術によって対処している。
+このバッチ証明生成とは、実行トレースをk個のセグメントに分割し、k個の証明をバッチ生成し、最後に証明を集約するという技術だ。
 
 [SP1ではこれをSharding](https://drive.google.com/file/d/1aTCELr2b2Kc1NS-wZ0YYLKdw1Y2HcLTr/view?pli=1)と呼び、各シャードのバッチ証明に対して追加のパーミュテーションチェックを適用する。[実装](https://github.com/succinctlabs/sp1/blob/15be73d3acae3718a0acc529ed566f6a448b1c0e/crates/stark/src/machine.rs#L294)によると、オペコードごとにフィルターしているようだ。
 
@@ -38,11 +38,16 @@ zkVMの大きな課題として「プログラムサイズに証明生成コス�
 
 <img width="600" alt="prover time" src="https://github.com/user-attachments/assets/02523328-c260-4adb-a950-8e345095d5af">
 
-この合宿での目標は、SP1等で実装されているバッチ証明生成手法をJoltにも適用し、スケーラブルにすることである。我々はまずJoltの証明のうちInstruction Lookupのmemory checkingにこれを適用することを目指した。
+この合宿での目標は、SP1等で実装されているバッチ証明生成手法をJoltにも適用し、証明生成時間を効率的にすることである。我々はまずJoltの証明のうちInstruction Lookupのmemory checking proofから変更することを目指し、実装を進めた。
 
 ## 実行トレース分割の取り組み
 
-...
+基本的に分割オプションは以下の三つが考えられる
+1. 命令セットの種類ごとに分割(Ceno)
+2. 命令セットの数ごとに分割
+3. シンプルにn分割
+
+最終的にノードの数ごとに分割したいので、ここではノード数nとしてオプション3を採用する
 
 ## 証明集約の取り組み
 
@@ -58,5 +63,5 @@ Jolt
 
 ## 次のステップ
 
-- 完成したらSP1, Cenoなどとベンチマークを取る
-- Memory Checkingの畳み込み理論を提案する
+- 完成したらSP1, Cenoなどとベンチマークによる比較を行なう
+- Memory Checkingの畳み込み理論を構築する
