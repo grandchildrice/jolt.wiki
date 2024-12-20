@@ -47,19 +47,46 @@ zkVMの大きな課題として「プログラムサイズに証明生成コス�
 2. 命令セットの数ごとに分割
 3. シンプルにn分割
 
-最終的にノードの数ごとに分割したいので、ここではノード数nとしてオプション3を採用する
+最終的にノードの数ごとに分割したいので、ここではノード数nとしてオプション3を採用する。
+
+ぶつかった主な課題としては、各セグメントごとに新たにメモリ初期状態・最終状態を定義しなければいけないことである。最終的にこの整合性が合わなかった。
 
 ## 証明集約の取り組み
 
 #### JoltにおけるInstruction Lookup Provingの仕組み (=Lasso)
 
-Jolt
+Joltでは主に5つの証明が生成されている。そのうちInstructionLookupsProofは命令の実行結果をLasso Lookup Argumentによって証明する仕組みだ。
 
-#### Memory Checkingの
+<img width="600" alt="jolt proving" src="https://github.com/user-attachments/assets/ee2a4290-c524-4010-937f-a5d939d1cc36">
 
-...
+Lassoの証明は、ルックアップテーブルをMLE形式で表現した上で(i)Primary Sumcheck (ii)MemoryCheckingの2段階の証明を実行する。今回はそのうちMemoryCheckingに焦点を当てる。
+
+#### Memory Checkingの集約
+
+MemoryCheckingは、メモリ初期集合、メモリに読み込まれた値の集合、メモリに書き込まれた値の集合、メモリ最終集合をもとに組み合わせチェックを実行することで証明する。
+
+<img width="600" alt="lasso memorychecking" src="https://github.com/user-attachments/assets/9f12fa56-a119-411b-b7c2-74c1cbb57b66">
+
+組み合わせをチェックするために、集合要素の値のフィンガープリントをinput(leaf)として、乗算回路(tree)を構成する。この乗算回路をGKR Protocolによって証明したうえで、組み合わせとフィンガープリントの値の整合性を検証者がチェックする。
+
+<img width="600" alt="lasso memorychecking" src="https://github.com/user-attachments/assets/3e51ab6d-0f87-4fd1-bf44-8ba5a54903cf">
+
+つまり、このGKR Proofを集約することができればよい。これについては[Thalerのノートの5章](https://people.cs.georgetown.edu/jthaler/gkrnotes.pdf)に記述がある。
+
+集約方向については2種類考えられる。
+
+水平結合は、leaf1とleaf2をconcatしてleaf1+leaf2を新たなleafとする方法だ。leafの長さが倍になる。これは実際にTimestampValidityProofで使われている。しかし、これをlassoに適用しようとするとコードの影響範囲が大きく、特にcommitmentの結合が難しかった。もともと決められたlengthの変数だったものを調整するためには深い実装の理解が必要で、最終的にlengthがマッチしないというエラーが多すぎて諦めた。
+
+重ね合わせは、leaf1*leaf2を新たなleafとして同じ回路を構築する。乗算する代わり、leafの長さや証明に使うlengthには変更が無くて済む。この方がコードの影響範囲が少ないと見立てて、こちらの実装を進めた。
+
+最終的に、opening/commitmentを重ね合わせるためにハードコーディングされた関数を書き換えなければならず、そこで断念しているが、これも無理やり変更してしまえば実装は可能そうだということが分かった。
+
+https://github.com/grandchildrice/jolt/issues/1#issuecomment-2513439380
 
 ## 得られた学び
+
+- 実行トレースセグメンテーションに元から対応していないコードベースを対応させるには破壊的な変更を伴うため、いちから書き直したほうが良さそうだった
+- commitmentやopeningの値の集約が意外と難しく、普通にやると乗算回数が倍増したり、証明コストが倍増するので意味がない
 
 ## 次のステップ
 
